@@ -21,6 +21,22 @@ namespace Adapters.UI
         [SerializeField] 
         private NetworkErrorModal _errorModal;
         
+        /// <summary>
+        /// Whether running a server on this machine is plausible. False in the browser,
+        /// where the build is served to a visitor who has no local server.
+        /// </summary>
+        private static bool SupportsLocalPlay
+        {
+            get
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                return false;
+#else
+                return true;
+#endif
+            }
+        }
+
         private void Awake()
         {
             if (_gameLauncher == null)
@@ -53,6 +69,14 @@ namespace Adapters.UI
                 return;
             }
             
+            // "Start Local" points at 127.0.0.1, which is the player's own machine.
+            // In a browser build that is never the game server, so the button can only
+            // ever fail; hide it and leave only "Start Remote".
+            if (!SupportsLocalPlay)
+            {
+                _localPlayButton.gameObject.SetActive(false);
+            }
+
             // Subscribe to events from the GameLauncher
             _gameLauncher.OnRootServicesConfigured += HandleServicesConfigured;
             _gameLauncher.OnGameStarted += HandleGameStarted;
