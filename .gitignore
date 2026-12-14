@@ -2,3 +2,11 @@
 .idea/
 coveragereport/
 .testResults/
+
+# Unity client build output (12 MB+ of generated wasm/data; rebuild with
+# Editor.WebGLBuilder.Build, see deploy/web/README.md)
+Client/Builds/
+Client/Library/
+Client/Temp/
+Client/Logs/
+Client/obj/

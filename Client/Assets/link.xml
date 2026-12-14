@@ -1,0 +1,14 @@
+<!--
+  IL2CPP managed code stripping must not remove types that are only ever constructed
+  through reflection. BinaryComponentSerializer.Deserialize calls Activator.CreateInstance
+  on component types looked up by network id, so the linker sees no direct reference to
+  their constructors and strips them. In the editor this is invisible; in a WebGL or any
+  other IL2CPP build it fails at runtime with "Default constructor not found for type ...".
+
+  MessageFactory constructs messages directly, but the components inside a world delta
+  do not, so the whole Shared assembly is preserved to keep this robust as components
+  are added.
+-->
+<linker>
+  <assembly fullname="Shared" preserve="all" />
+</linker>
