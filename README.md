@@ -175,6 +175,10 @@ UDP ports.
 - **`Server/Health/HttpHealthServer.cs`**: A minimal, built-in TCP server that responds to Fly.io's health checks at port 8080.
 - **`Dockerfile`**: The Dockerfile at `deploy/Dockerfile` builds the server. It's configured to work on both `amd64` (standard cloud
   servers) and `arm64` (Apple Silicon) architectures for development and deployment.
+- **Dedicated IPv4 only**: Fly routes UDP only over a *dedicated* IPv4 address. If the app also holds a shared IPv4 (check with
+  `fly ips list -a multiplayer-prototype`), DNS returns both and any client that resolves to the shared one fails to connect
+  (the HTTP health check still answers from either). Release the shared address with `fly ips release <addr> -a multiplayer-prototype`
+  so only the dedicated IPv4 remains.
 
 ### Deployment Steps
 
@@ -190,6 +194,9 @@ UDP ports.
       ```shell
       fly deploy -c deploy/fly.toml
       ```
+      Run this from the Fly account/org that owns the app (`fly auth whoami`).
+    - Verify the game port, not just the health check: `fly ips list -a multiplayer-prototype` should show a single dedicated IPv4,
+      and a client **Start Remote** should connect.
     - `flyctl` will build the Docker image using the settings in `deploy/fly.toml`, push it to Fly.io's registry, and provision a virtual
       machine to run the server.
 

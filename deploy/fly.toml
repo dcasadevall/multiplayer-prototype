@@ -11,9 +11,20 @@ primary_region = "iad"
   DOTNET_ENVIRONMENT = "Fly"
 
 # TCP service for health checks (maps 80/443 to internal 8080)
+#
+# Keep one machine running at all times: Fly Proxy can only auto-start a stopped
+# machine on incoming TCP/HTTP traffic, never on UDP, so a stopped machine would
+# answer the health check but drop game connections.
+#
+# NOTE: UDP is only routed over a *dedicated* IPv4. If the app also has a shared
+# IPv4 (`fly ips list`), DNS returns both and clients that resolve to the shared
+# address cannot connect. Release the shared one: `fly ips release <addr>`.
 [[services]]
   protocol = "tcp"
   internal_port = 8080
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
 
   [[services.ports]]
     port = 80
@@ -32,6 +43,9 @@ primary_region = "iad"
 [[services]]
   protocol = "udp"
   internal_port = 9050
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
 
   [[services.ports]]
     port = 9050
