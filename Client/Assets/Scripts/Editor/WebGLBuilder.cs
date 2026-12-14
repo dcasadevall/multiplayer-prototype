@@ -37,12 +37,12 @@ namespace Editor
             // pre-compressed files with one fixed Content-Encoding header (see deploy/web/).
             // Pass -compression Brotli for hosts that negotiate it (Unity Play); Brotli is
             // roughly 25% smaller, which matters when an uploader caps the archive size.
-            // High stripping keeps the wasm small enough for uploaders with size caps.
-            // Safe here because Assets/link.xml preserves the Shared assembly, whose
-            // component types are only ever constructed via reflection.
+            // Managed stripping stays Low. High was tried to shrink the upload and produced a
+            // build that crashed at startup with "RuntimeError: table index is out of bounds":
+            // the linker removed methods reached only indirectly, and link.xml covering Shared
+            // does not protect Unity's own assemblies. Brotli is the safe way to reduce size.
             PlayerSettings.SetManagedStrippingLevel(UnityEditor.Build.NamedBuildTarget.WebGL,
-                ManagedStrippingLevel.High);
-            PlayerSettings.stripEngineCode = true;
+                ManagedStrippingLevel.Low);
 
             var compression = ArgValue("-compression");
             PlayerSettings.WebGL.compressionFormat =
