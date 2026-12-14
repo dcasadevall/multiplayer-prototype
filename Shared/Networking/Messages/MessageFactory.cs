@@ -24,6 +24,7 @@ namespace Shared.Networking.Messages
             _constructors[MessageType.PlayerMovement] = () => new PlayerMovementMessage();
             _constructors[MessageType.PlayerShot] = () => new PlayerShotMessage();
             _constructors[MessageType.Delta] = () => new WorldDeltaMessage(componentSerializer, componentTypeRegistry);
+            _constructors[MessageType.Ping] = () => new PingMessage();
         }
 
         /// <summary>

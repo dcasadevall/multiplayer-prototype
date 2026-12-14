@@ -6,8 +6,6 @@ using Shared.Logging;
 using Shared.Networking.Messages;
 using Shared.Scheduling;
 using System.Linq;
-using Shared.Replication;
-using Shared.Settings;
 
 namespace Shared.Networking
 {
@@ -30,13 +28,8 @@ namespace Shared.Networking
         private readonly EventBasedNetListener _eventListener;
         private readonly ILogger _logger;
         private readonly IScheduler _scheduler;
-        private readonly IWorldSnapshotProvider _worldSnapshotProvider;
-        private readonly IComponentSerializer _componentSerializer;
-        private readonly ComponentTypeRegistry _componentTypeRegistry;
-        private readonly PlayerSettings _playerSettings;
-        private readonly ProjectileSettings _projectileSettings;
-        private readonly BotSettings _botSettings;
-        private readonly SimulationSettings _simulationSettings;
+        private readonly ConnectedMessageFactory _connectedMessageFactory;
+        private readonly PeerLifecycleEvents _peerEvents;
         private IDisposable? _pollHandle;
         private CancellationTokenSource? _cts;
         private volatile bool _running;
@@ -50,35 +43,23 @@ namespace Shared.Networking
         /// <param name="eventListener">The injected eventBasedNetListener</param>
         /// <param name="logger">Logger for structured logging of network events.</param>
         /// <param name="scheduler">Scheduler for polling events.</param>
-        /// <param name="worldSnapshotProvider">Provider for world snapshots to send to clients.</param>
-        /// <param name="componentSerializer"></param>
-        /// <param name="componentTypeRegistry"></param>
-        /// <exception cref="ArgumentException">Thrown if the NetManager does not use an EventBasedNetListener.</exception>
+        /// <param name="connectedMessageFactory">Builds the handshake message sent to new peers.</param>
+        /// <param name="peerEvents">Transport-agnostic peer connect / disconnect notifications.</param>
         public NetLibNetworkingServer(NetManager netManager,
             IMessageSender messageSender,
             EventBasedNetListener eventListener,
             ILogger logger,
             IScheduler scheduler,
-            IWorldSnapshotProvider worldSnapshotProvider,
-            IComponentSerializer componentSerializer,
-            ComponentTypeRegistry componentTypeRegistry,
-            PlayerSettings playerSettings,
-            ProjectileSettings projectileSettings,
-            BotSettings botSettings,
-            SimulationSettings simulationSettings)
+            ConnectedMessageFactory connectedMessageFactory,
+            PeerLifecycleEvents peerEvents)
         {
             _netManager = netManager;
             _messageSender = messageSender;
             _eventListener = eventListener;
             _logger = logger;
             _scheduler = scheduler;
-            _worldSnapshotProvider = worldSnapshotProvider;
-            _componentSerializer = componentSerializer;
-            _componentTypeRegistry = componentTypeRegistry;
-            _playerSettings = playerSettings;
-            _projectileSettings = projectileSettings;
-            _botSettings = botSettings;
-            _simulationSettings = simulationSettings;
+            _connectedMessageFactory = connectedMessageFactory;
+            _peerEvents = peerEvents;
         }
 
         /// <inheritdoc />
@@ -93,6 +74,7 @@ namespace Shared.Networking
             _netSecret = netSecret;
             _eventListener.ConnectionRequestEvent += OnConnectionRequest;
             _eventListener.PeerConnectedEvent += OnPeerConnected;
+            _eventListener.PeerDisconnectedEvent += OnPeerDisconnected;
 
             // Bind strategy:
             // - If a concrete address/hostname is provided (e.g., "fly-global-services"), resolve and bind to IPv4.
@@ -157,26 +139,17 @@ namespace Shared.Networking
 
         private void OnPeerConnected(NetPeer peer)
         {
-            // Send ConnectedMessage to the client
-            var msg = new ConnectedMessage
-            {
-                PeerId = peer.Id,
-                ConnectionTime = DateTime.UtcNow,
-                InitialWorldSnapshot = new WorldDeltaMessage(_componentSerializer, _componentTypeRegistry)
-                {
-                    Deltas = _worldSnapshotProvider.ProduceEntitySnapshot()
-                },
-                Settings = new SettingsMessage
-                {
-                    PlayerSettings = _playerSettings,
-                    ProjectileSettings = _projectileSettings,
-                    BotSettings = _botSettings,
-                    SimulationSettings = _simulationSettings
-                }
-            };
+            // Gameplay first (spawns the player), then the handshake so the snapshot includes it.
+            _peerEvents.RaiseConnected(peer.Id);
 
+            var msg = _connectedMessageFactory.Create(peer.Id);
             _messageSender.SendMessage(peer.Id, MessageType.Connected, msg, ChannelType.ReliableOrdered);
             _logger.Info(LoggedFeature.Networking, "Sent ConnectedMessage to peer {0}", peer.Id);
+        }
+
+        private void OnPeerDisconnected(NetPeer peer, DisconnectInfo info)
+        {
+            _peerEvents.RaiseDisconnected(peer.Id);
         }
 
         private void Stop()
@@ -189,6 +162,7 @@ namespace Shared.Networking
             // Unsubscribe event handlers to prevent memory leaks
             _eventListener.ConnectionRequestEvent -= OnConnectionRequest;
             _eventListener.PeerConnectedEvent -= OnPeerConnected;
+            _eventListener.PeerDisconnectedEvent -= OnPeerDisconnected;
 
             _logger.Info("Server stopped.");
         }

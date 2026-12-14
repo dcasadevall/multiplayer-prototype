@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Threading.Tasks;
+using Adapters.Networking;
 using Core.Logging;
 using Core.Scheduling;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,8 +85,10 @@ namespace Adapters
             // Register the main thread scheduler
             _services.AddSingleton<IScheduler, UnityMainThreadScheduler>();
             
-            // Networking, so we can connect to the server
+            // Networking, so we can connect to the server.
+            // Browsers have no UDP sockets, so WebGL builds always take the WebSocket transport.
             _services.RegisterNetLibTypes();
+            _services.RegisterWebSocketClientTypes(UseWebSocketTransport);
             
             // Tick scheduling (IInitializable, IDisposable are handled via this class lifeycle)
             _services.RegisterSchedulingTypes();
@@ -122,7 +125,7 @@ namespace Adapters
             var client = _serviceProvider.GetRequiredService<INetworkingClient>();
             
             _logger.Info(LoggedFeature.Networking, "Connecting to server...");
-            var serverAddress = remotePlay ? NetworkSettings.ServerAddress : "127.0.0.1";
+            var serverAddress = ResolveServerAddress(remotePlay);
             
             _connection = await client.ConnectAsync(serverAddress, 
                 NetworkSettings.ServerPort, 
@@ -142,6 +145,36 @@ namespace Adapters
             
             // 5. Notify that the game has started and the service provider is ready
             OnGameStarted?.Invoke(_gameSceneServiceProvider.ServiceProvider);
+        }
+
+        /// <summary>
+        /// True when this build must talk WebSocket instead of UDP. Always true in a browser,
+        /// where UDP sockets do not exist; otherwise only when explicitly forced for testing.
+        /// </summary>
+        private bool UseWebSocketTransport
+        {
+            get
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                return true;
+#else
+                return NetworkSettings.ForceWebSocketTransport;
+#endif
+            }
+        }
+
+        /// <summary>
+        /// The address passed to the transport: a WebSocket URL for the WebSocket transport
+        /// (its local form points at the dev server's HTTP port), a host name for UDP.
+        /// </summary>
+        private string ResolveServerAddress(bool remotePlay)
+        {
+            if (UseWebSocketTransport)
+            {
+                return remotePlay ? NetworkSettings.WebSocketUrl : "ws://127.0.0.1:8080/ws";
+            }
+
+            return remotePlay ? NetworkSettings.ServerAddress : "127.0.0.1";
         }
 
         private void HandleOnDisconnected()

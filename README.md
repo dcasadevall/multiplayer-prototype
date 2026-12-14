@@ -172,7 +172,8 @@ UDP ports.
 - **`fly.toml`**: This configuration file (in `deploy/fly.toml`) tells Fly.io how to build and run the application. It defines two services:
     1. A **TCP service** on ports 8080/443 for HTTP/S traffic. This is used by Fly.io for health checks.
     2. A **UDP service** on port 9050 (by default) for the game server itself.
-- **`Server/Health/HttpHealthServer.cs`**: A minimal, built-in TCP server that responds to Fly.io's health checks at port 8080.
+- **`Server/Networking/WebSocketNetworkingServer.cs`**: The HTTP listener on port 8080. It answers Fly.io's health checks at `/` and
+  upgrades `/ws` to a WebSocket game connection.
 - **`Dockerfile`**: The Dockerfile at `deploy/Dockerfile` builds the server. It's configured to work on both `amd64` (standard cloud
   servers) and `arm64` (Apple Silicon) architectures for development and deployment.
 - **Dedicated IPv4 only**: Fly routes UDP only over a *dedicated* IPv4 address. If the app also holds a shared IPv4 (check with
@@ -203,6 +204,30 @@ UDP ports.
 3. **Connect Your Client**
     - After deployment, your game server will be available at `<your-app-name>.fly.dev` on the UDP port defined in `fly.toml` (e.g., 9050).
     - Update your Unity client's `NetworkSettings` to point to this address and port to connect.
+
+## Transports: UDP and WebSocket
+
+The server speaks the same binary protocol over two transports at once:
+
+- **UDP (LiteNetLib)** on port 9050 — used by the editor and desktop builds. Lowest latency.
+- **WebSocket** on `/ws` over the HTTP/TLS port — used by browser (WebGL) builds, which cannot open UDP sockets at all.
+  Fly already maps 443 to the same internal port as the health check, so the public endpoint is
+  `wss://multiplayer-prototype.fly.dev/ws` with no extra Fly service.
+
+Both transports share one world, one set of handlers and one `IMessageSender` / `IMessageReceiver` pair
+(`CompositeMessageSender` / `CompositeMessageReceiver` route by peer id). WebSocket peer ids start at
+`WebSocketPeerIds.Base` (1,000,000) so they can never collide with LiteNetLib's small, reused ids.
+
+Two differences follow from TCP having no unreliable channel:
+
+- Messages sent on `ChannelType.Unreliable` are **dropped** for a WebSocket peer whose send queue is backed up,
+  rather than queueing behind a slow link and stalling later snapshots.
+- Ping is measured with an explicit `PingMessage` round trip, since a WebSocket exposes no RTT of its own.
+
+The client picks its transport automatically: WebGL always uses WebSocket; other platforms use UDP unless
+`ForceWebSocketTransport` is ticked on `GameSettings.asset`, which is how you exercise the browser path from the editor.
+In the browser the socket itself comes from `Assets/Plugins/WebGL/WebSocketBridge.jslib`, since WebGL has no threads
+and no `ClientWebSocket`.
 
 ## Component ID Generation
 

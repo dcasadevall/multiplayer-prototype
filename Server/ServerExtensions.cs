@@ -15,7 +15,8 @@ using Shared.ECS.Archetypes;
 using Shared.ECS.Entities;
 using Shared.ECS.TickSync;
 using Shared.Settings;
-using Server.Health;
+using Server.Networking;
+using Shared.Networking.WebSockets;
 
 namespace Server
 {
@@ -69,12 +70,28 @@ namespace Server
             services.AddSingleton<IDisposable>(sp => sp.GetRequiredService<PlayerSpawnHandler>());
             services.AddSingleton<ISystem, SelfDestroyingSystem>();
 
-            // Register message sender and receiver
-            services.AddSingleton<IMessageSender, NetLibBinaryMessageSender>();
+            // Message sender and receiver: one per transport, composed so gameplay code sees a single pair.
+            // Peer ids route sends: LiteNetLib ids are small, WebSocket ids start at WebSocketPeerIds.Base.
+            services.AddSingleton<NetLibBinaryMessageSender>();
             services.AddSingleton<NetLibBinaryMessageReceiver>();
-            services.AddSingleton<IMessageReceiver>(sp => sp.GetRequiredService<NetLibBinaryMessageReceiver>());
             services.AddSingleton<IInitializable>(sp => sp.GetRequiredService<NetLibBinaryMessageReceiver>());
             services.AddSingleton<IDisposable>(sp => sp.GetRequiredService<NetLibBinaryMessageReceiver>());
+            services.AddSingleton<WebSocketPeerRegistry>();
+            services.AddSingleton<WebSocketMessageSender>();
+            services.AddSingleton<WebSocketMessageReceiver>();
+            services.AddSingleton<IMessageSender>(sp => new CompositeMessageSender(
+                sp.GetRequiredService<NetLibBinaryMessageSender>(),
+                sp.GetRequiredService<WebSocketMessageSender>()));
+            services.AddSingleton<IMessageReceiver>(sp => new CompositeMessageReceiver(
+                sp.GetRequiredService<NetLibBinaryMessageReceiver>(),
+                sp.GetRequiredService<WebSocketMessageReceiver>()));
+
+            // Transport-agnostic peer lifecycle and handshake
+            services.AddSingleton<PeerLifecycleEvents>();
+            services.AddSingleton<ConnectedMessageFactory>();
+            services.AddSingleton<PingResponder>();
+            services.AddSingleton<IInitializable>(sp => sp.GetRequiredService<PingResponder>());
+            services.AddSingleton<IDisposable>(sp => sp.GetRequiredService<PingResponder>());
 
             // The scheduler is server specific
             services.AddSingleton<IScheduler, TimerScheduler>();
@@ -93,10 +110,11 @@ namespace Server
             services.AddSingleton<IInitializable, PlayerShotHandler>();
             services.AddSingleton<IDisposable, PlayerShotHandler>();
 
-            // Heroku HTTP health server
-            services.AddSingleton<HttpHealthServer>();
-            services.AddSingleton<IInitializable>(sp => sp.GetRequiredService<HttpHealthServer>());
-            services.AddSingleton<IDisposable>(sp => sp.GetRequiredService<HttpHealthServer>());
+            // HTTP health check + WebSocket transport on the TCP port Fly forwards 80/443 to
+            services.AddSingleton(WebSocketServerSettings.FromEnvironment());
+            services.AddSingleton<WebSocketNetworkingServer>();
+            services.AddSingleton<IInitializable>(sp => sp.GetRequiredService<WebSocketNetworkingServer>());
+            services.AddSingleton<IDisposable>(sp => sp.GetRequiredService<WebSocketNetworkingServer>());
         }
     }
 }

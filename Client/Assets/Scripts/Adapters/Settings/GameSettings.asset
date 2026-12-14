@@ -15,4 +15,6 @@ MonoBehaviour:
   NetworkSettings:
     ServerAddress: multiplayer-prototype.fly.dev
     ServerPort: 9050
+    WebSocketUrl: wss://multiplayer-prototype.fly.dev/ws
+    ForceWebSocketTransport: 0
     NetSecret: your-secret-key

@@ -33,5 +33,11 @@ namespace Shared.Networking.Messages
         /// Used for laser/projectile system with client-side prediction.
         /// </summary>
         PlayerShot = 3,
+
+        /// <summary>
+        /// Round-trip probe sent by the client and echoed back unchanged by the server.
+        /// Lets transports without built-in RTT measurement (WebSocket) report a ping.
+        /// </summary>
+        Ping = 4,
     }
 }
