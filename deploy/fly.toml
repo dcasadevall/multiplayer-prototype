@@ -10,11 +10,15 @@ primary_region = "iad"
 [env]
   DOTNET_ENVIRONMENT = "Fly"
 
-# TCP service for health checks (maps 80/443 to internal 8080)
+# TCP service: health checks + the WebSocket game transport (browser clients).
 #
-# Keep one machine running at all times: Fly Proxy can only auto-start a stopped
-# machine on incoming TCP/HTTP traffic, never on UDP, so a stopped machine would
-# answer the health check but drop game connections.
+# auto_stop/auto_start keep cost at zero while nobody is playing: Fly Proxy starts the
+# machine on an incoming TCP/HTTP connection, which covers both the health check and a
+# WebSocket connect. A browser client therefore wakes the server by connecting.
+#
+# UDP cannot wake a stopped machine (Fly Proxy only auto-starts on TCP), so a UDP-only
+# client must let something hit this port first. In practice the WebSocket demo keeps
+# the machine warm; for a pure UDP session, open https://<app>.fly.dev/ first.
 #
 # NOTE: UDP is only routed over a *dedicated* IPv4. If the app also has a shared
 # IPv4 (`fly ips list`), DNS returns both and clients that resolve to the shared
@@ -22,9 +26,9 @@ primary_region = "iad"
 [[services]]
   protocol = "tcp"
   internal_port = 8080
-  auto_stop_machines = "off"
+  auto_stop_machines = "stop"
   auto_start_machines = true
-  min_machines_running = 1
+  min_machines_running = 0
 
   [[services.ports]]
     port = 80
@@ -34,18 +38,23 @@ primary_region = "iad"
     port = 443
     handlers = ["tls", "http"]
 
+  # Game clients hold one long-lived WebSocket each, so the unit is connections, not requests.
+  # With the app pinned to a single machine (`fly scale count 1`) these never add machines;
+  # hard_limit is simply the maximum number of simultaneous browser players.
+  # soft_limit also defines "excess capacity" for autostop: the machine is only eligible to
+  # stop while it is below this, which with 0 players is exactly when we want it stopped.
   [services.concurrency]
-    hard_limit = 25
-    soft_limit = 20
-    type = "requests"
+    hard_limit = 64
+    soft_limit = 32
+    type = "connections"
 
 # UDP game service; external and internal ports must match
 [[services]]
   protocol = "udp"
   internal_port = 9050
-  auto_stop_machines = "off"
+  auto_stop_machines = "stop"
   auto_start_machines = true
-  min_machines_running = 1
+  min_machines_running = 0
 
   [[services.ports]]
     port = 9050
