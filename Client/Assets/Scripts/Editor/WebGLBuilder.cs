@@ -33,14 +33,28 @@ namespace Editor
                 return;
             }
 
-            // Brotli needs server-side content negotiation; gzip is what static hosts
-            // (Vercel, Unity Play) serve correctly with a single Content-Encoding header.
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            // Compression: gzip by default, because a plain static host can serve the
+            // pre-compressed files with one fixed Content-Encoding header (see deploy/web/).
+            // Pass -compression Brotli for hosts that negotiate it (Unity Play); Brotli is
+            // roughly 25% smaller, which matters when an uploader caps the archive size.
+            // High stripping keeps the wasm small enough for uploaders with size caps.
+            // Safe here because Assets/link.xml preserves the Shared assembly, whose
+            // component types are only ever constructed via reflection.
+            PlayerSettings.SetManagedStrippingLevel(UnityEditor.Build.NamedBuildTarget.WebGL,
+                ManagedStrippingLevel.High);
+            PlayerSettings.stripEngineCode = true;
+
+            var compression = ArgValue("-compression");
+            PlayerSettings.WebGL.compressionFormat =
+                string.Equals(compression, "Brotli", StringComparison.OrdinalIgnoreCase)
+                    ? WebGLCompressionFormat.Brotli
+                    : WebGLCompressionFormat.Gzip;
             PlayerSettings.WebGL.decompressionFallback = true;
             PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
             PlayerSettings.WebGL.dataCaching = true;
 
-            Debug.Log($"Building WebGL player to '{output}' with scenes: {string.Join(", ", scenes)}");
+            Debug.Log($"Building WebGL player to '{output}' ({PlayerSettings.WebGL.compressionFormat}) " +
+                      $"with scenes: {string.Join(", ", scenes)}");
 
             var options = new BuildPlayerOptions
             {
